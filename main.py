@@ -29,7 +29,7 @@ class AnalysisResult(BaseModel):
     matching_skills: list[str] = Field(description="Key skills found in both resume and job description")
     missing_skills: list[str] = Field(description="Important job requirements missing or weak in the resume")
     tailored_bullets: list[str] = Field(description="3 high-impact resume bullet points tailored to this job")
-    cover_letter_hook: str = Field(description="A strong 2-sentence opening hook for a remote job application")
+    cover_letter_hook: str = Field(description="A strong 2-sentence opening hook for a job application")
 
 
 def extract_text_from_pdf(file_bytes: bytes) -> str:
@@ -75,7 +75,7 @@ async def analyze_resume(
         )
 
     prompt = f"""
-    You are an expert technical recruiter and career coach specializing in remote software engineering roles.
+    You are an expert technical recruiter and career coach specializing in software engineering and tech roles.
     Compare the candidate's resume against the target job description objectively.
 
     --- RESUME ---
@@ -85,17 +85,24 @@ async def analyze_resume(
     {job_description[:8000]}
     """
 
-    try:
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=AnalysisResult,
-                temperature=0.3,
-            ),
-        )
-        return AnalysisResult.model_validate_json(response.text)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"AI analysis failed: {str(e)}")
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]
+    last_error = None
+
+    client = genai.Client(api_key=api_key)
+    for model_name in models_to_try:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=AnalysisResult,
+                    temperature=0.3,
+                ),
+            )
+            return AnalysisResult.model_validate_json(response.text)
+        except Exception as e:
+            last_error = e
+            continue
+
+    raise HTTPException(status_code=502, detail=f"AI analysis temporarily busy: {str(last_error)}")
